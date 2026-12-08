@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>급여계산기</title>
+<meta name="claude:search" content="급여계산기. 달력에서 일한 날을 눌러 작업 종류, 아파트명, 고객명, 금액을 기록하면 입금일별 합계를 보여 줍니다. 선배관 금액은 같은 현장의 기계마감을 기록한 날짜를 기준으로 입금일이 정해지고, 그전까지는 기계마감 대기 목록에 남습니다. 일당 계산기, 급여 달력.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <style>
-/* Layout: 휴대폰 한 손 사용 기준 한 열 — 다가오는 입금 → 달력 → 이 달 요약 → 설정. 날짜를 누르면 아래에서 입력창이 올라옴 */
+/* Layout: 휴대폰 한 손 사용 기준 한 열 — 다가오는 입금 → 기계마감 대기 → 달력 → 이 달 요약 → 설정. 날짜를 누르면 아래에서 입력창이 올라옴 */
 :root{
   --bg:#eef1f5; --surface:#ffffff; --surface-2:#e6ebf2; --fg:#16202c; --muted:#596577; --line:#d6dde6;
   --accent:#1c5bbf; --accent-fg:#ffffff; --danger:#b8352f; --ok:#167a50;
@@ -73,6 +74,9 @@ button:focus-visible,input:focus-visible,summary:focus-visible,label.file:focus-
 .pill{font-size:11px;font-weight:600;line-height:1.2;padding:2px 4px;border-radius:6px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .cell .amt{font-size:10px;font-variant-numeric:tabular-nums;color:var(--muted);line-height:1.1}
 .memo-dot{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--muted)}
+/* 기계마감을 기다리는 선배관: 점선 테두리 */
+.pill.wait{background:transparent;border:1px dashed currentColor;padding:1px 3px}
+.cell .more{font-size:10px;color:var(--muted);line-height:1.1}
 .t-sun{background:var(--sun-bg);color:var(--sun)} .t-hu{background:var(--hu-bg);color:var(--hu)}
 .t-gi{background:var(--gi-bg);color:var(--gi)} .t-etc{background:var(--etc-bg);color:var(--etc)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12px;color:var(--muted)}
@@ -136,6 +140,22 @@ textarea{width:100%;min-height:120px;font:12px/1.4 ui-monospace,Menlo,Consolas,m
 .type-btn[aria-checked="true"].k-gi{border-color:var(--gi);background:var(--gi-bg)}
 .type-btn[aria-checked="true"].k-etc{border-color:var(--etc);background:var(--etc-bg)}
 .sheet-actions{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px}
+.sheet-actions.two{grid-template-columns:1fr 1.4fr}
+.sheet-part{display:flex;flex-direction:column;gap:12px}
+.name-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+/* 기록 한 건을 보여 주는 줄: 기계마감 대기 목록 · 그날 기록 목록 · 대기 현장 고르기 */
+.item-list{display:flex;flex-direction:column;gap:6px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 10px;width:100%;min-height:52px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);text-align:left}
+.item .i-top{display:flex;align-items:center;gap:6px;min-width:0;font-weight:600}
+.item .i-top .pill{flex:none}
+.item .i-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.item .i-sub{grid-column:1;font-size:13px;color:var(--muted)}
+.item .i-amt{grid-column:2;grid-row:1 / span 2;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wait-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--line);padding-top:8px}
+.wait-total b{font-size:20px;font-variant-numeric:tabular-nums}
+.picks{display:flex;flex-direction:column;gap:6px}
+.pick-label{font-size:13px;color:var(--muted)}
+.p-note{margin:0;font-size:13px}
 #selftest{white-space:pre-wrap;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px}
 @media (prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}}
 </style>
@@ -155,6 +175,13 @@ textarea{width:100%;min-height:120px;font:12px/1.4 ui-monospace,Menlo,Consolas,m
     <div class="up-list" id="up-list"></div>
   </section>
 
+  <section class="panel upcoming" id="waiting" aria-labelledby="wait-title" hidden>
+    <span class="up-label" id="wait-title">기계마감 대기 (선배관)</span>
+    <p class="muted" style="margin:0;font-size:13px">같은 아파트명·고객명으로 기계마감을 기록하면 그 날짜 기준 입금에 들어갑니다. 누르면 고칠 수 있습니다.</p>
+    <div class="item-list" id="wait-list"></div>
+    <div class="wait-total"><span class="muted" id="wait-count"></span><b id="wait-sum"></b></div>
+  </section>
+
   <section class="panel" aria-labelledby="month-title">
     <div class="cal-head">
       <button type="button" class="icon-btn" id="prev" aria-label="이전 달">◀</button>
@@ -167,6 +194,7 @@ textarea{width:100%;min-height:120px;font:12px/1.4 ui-monospace,Menlo,Consolas,m
     <div class="legend">
       <span><i class="sw1"></i>1~15일 → 그달 25일 입금</span>
       <span><i class="sw2"></i>16일~말일 → 다음 달 10일 입금</span>
+      <span><span class="pill t-sun wait">선배관</span> 점선 = 기계마감 대기 (선배관 돈은 기계마감 날짜 기준)</span>
     </div>
   </section>
 
@@ -177,7 +205,7 @@ textarea{width:100%;min-height:120px;font:12px/1.4 ui-monospace,Menlo,Consolas,m
     <div class="set-body">
       <div class="set-group">
         <h3>일당</h3>
-        <p class="muted" style="margin:0;font-size:13px">바꿔도 이미 기록한 날의 금액은 그대로 남습니다.</p>
+        <p class="muted" style="margin:0;font-size:13px">기록할 때 금액 칸에 미리 채워지는 금액입니다. 바꿔도 이미 기록한 금액은 그대로 남습니다.</p>
         <div class="rate-row"><label for="rate-sun">선배관</label><input type="text" id="rate-sun" inputmode="numeric" autocomplete="off"></div>
         <div class="rate-row"><label for="rate-hu">후시공마감</label><input type="text" id="rate-hu" inputmode="numeric" autocomplete="off"></div>
         <div class="rate-row"><label for="rate-gi">기계마감</label><input type="text" id="rate-gi" inputmode="numeric" autocomplete="off"></div>
@@ -216,21 +244,46 @@ textarea{width:100%;min-height:120px;font:12px/1.4 ui-monospace,Menlo,Consolas,m
       <h2 id="sheet-title"></h2>
       <p class="muted" id="sheet-sub" style="margin:2px 0 0;font-size:13px"></p>
     </div>
-    <div class="types" role="radiogroup" aria-label="작업 종류" id="types"></div>
-    <div class="field" id="etc-row" hidden>
-      <label for="etc-amount">기타 금액 (원)</label>
-      <input type="text" id="etc-amount" inputmode="numeric" autocomplete="off" placeholder="예: 180000">
+    <!-- 그날 기록 목록: 하루에 여러 집을 적을 수 있다 -->
+    <div id="day-view" class="sheet-part" hidden>
+      <div class="item-list" id="day-list"></div>
+      <div class="sheet-actions two">
+        <button type="button" class="ghost" id="btn-close-list">닫기</button>
+        <button type="button" class="primary" id="btn-add">기록 추가</button>
+      </div>
     </div>
-    <div class="field">
-      <label for="memo">메모 (선택, 100자까지)</label>
-      <input type="text" id="memo" maxlength="100" autocomplete="off" placeholder="예: 판교 원마을 5단지">
-    </div>
-    <p class="msg" id="amount-line"></p>
-    <p class="msg err" id="sheet-err" role="alert"></p>
-    <div class="sheet-actions">
-      <button type="button" class="ghost danger" id="btn-del">삭제</button>
-      <button type="button" class="ghost" id="btn-close">닫기</button>
-      <button type="button" class="primary" id="btn-save">저장</button>
+    <!-- 기록 한 건 입력·수정 -->
+    <div id="form-view" class="sheet-part">
+      <div class="types" role="radiogroup" aria-label="작업 종류" id="types"></div>
+      <div class="picks" id="picks" hidden>
+        <span class="pick-label">기계마감 대기 중인 현장 — 누르면 아래 칸에 채워집니다</span>
+        <div class="item-list" id="pick-list"></div>
+      </div>
+      <div class="name-row">
+        <div class="field">
+          <label for="apt">아파트명</label>
+          <input type="text" id="apt" maxlength="40" autocomplete="off" placeholder="예: 원마을 5단지">
+        </div>
+        <div class="field">
+          <label for="cust">고객명</label>
+          <input type="text" id="cust" maxlength="40" autocomplete="off" placeholder="예: 홍길동">
+        </div>
+      </div>
+      <div class="field">
+        <label for="amount">금액 (원)</label>
+        <input type="text" id="amount" inputmode="numeric" autocomplete="off" placeholder="예: 180000">
+      </div>
+      <div class="field">
+        <label for="memo">메모 (선택, 100자까지)</label>
+        <input type="text" id="memo" maxlength="100" autocomplete="off" placeholder="예: 자재 추가">
+      </div>
+      <p class="msg" id="amount-line"></p>
+      <p class="msg err" id="sheet-err" role="alert"></p>
+      <div class="sheet-actions">
+        <button type="button" class="ghost danger" id="btn-del">삭제</button>
+        <button type="button" class="ghost" id="btn-close">닫기</button>
+        <button type="button" class="primary" id="btn-save">저장</button>
+      </div>
     </div>
   </section>
 </div>
@@ -247,6 +300,7 @@ const TYPE_KEYS = ['sun', 'hu', 'gi', 'etc'];
 const DEFAULT_RATES = { sun: 230000, hu: 230000, gi: 150000 };
 const MAX_AMOUNT = 10000000;   // 하루 금액 상한(오타 방지)
 const MEMO_MAX = 100;
+const NAME_MAX = 40;           // 아파트명·고객명 길이 상한
 const BACKUP_NAG_DAYS = 30;
 
 const pad = n => String(n).padStart(2, '0');
@@ -263,6 +317,20 @@ function validDate(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const { y, m, d } = parseYmd(s);
   return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
+}
+
+/** 기록 id: 예전 기록은 날짜 그대로(YYYY-MM-DD), 하루에 여러 집을 적게 된 뒤로는 "날짜-꼬리표" */
+function validId(id) {
+  return typeof id === 'string' && /^\d{4}-\d{2}-\d{2}(-[0-9a-z]{1,12})?$/.test(id) && validDate(id.slice(0, 10));
+}
+const recDate = id => id.slice(0, 10);
+
+const cleanName = s => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+/** 같은 현장인지 비교하는 열쇠: 아파트명+고객명에서 띄어쓰기·대소문자 차이는 무시. 둘 다 비면 '' */
+function jobKey(r) {
+  const f = s => cleanName(s).replace(/ /g, '').toLowerCase();
+  const a = f(r.apt), c = f(r.cust);
+  return a || c ? a + '|' + c : '';
 }
 
 /** 1~15일 → 그달 25일, 16일~말일 → 다음 달 10일 */
@@ -285,43 +353,64 @@ function normalizeRec(r) {
   if (!r || !TYPES[r.type]) return null;
   const a = r.amount;
   if (typeof a !== 'number' || !Number.isInteger(a) || a <= 0 || a > MAX_AMOUNT) return null;
-  return { type: r.type, amount: a, memo: typeof r.memo === 'string' ? r.memo.slice(0, MEMO_MAX) : '' };
+  return { type: r.type, amount: a, memo: typeof r.memo === 'string' ? r.memo.slice(0, MEMO_MAX) : '',
+    apt: cleanName(r.apt), cust: cleanName(r.cust) };
 }
 
-/** 저장할 금액: 기타는 입력값, 종류를 안 바꾼 기존 기록은 저장된 금액 유지, 그 외 현재 일당 */
-function amountFor(type, existing, rates, etcInput) {
-  if (type === 'etc') return validAmount(etcInput);
+/** 금액 칸에 미리 채울 값: 종류를 안 바꾼 기존 기록은 저장된 금액 유지, 기타는 빈칸(null), 그 외 현재 일당 */
+function defaultAmount(type, existing, rates) {
   if (existing && existing.type === type) return existing.amount;
-  return rates[type];
+  return type === 'etc' ? null : rates[type];
 }
 
-/** 한 달의 두 지급 기간 요약 */
-function summarize(days, y, m) {
-  const prefix = y + '-' + pad(m) + '-';
+/** 저장된 기록 전체 → 기록별 입금일을 붙인 목록(id순 = 날짜순).
+    선배관: 같은 현장(아파트명+고객명)의 기계마감 중 그 선배관 날짜 이후 가장 빠른 날을 기준으로 입금일을 정한다.
+            아직 기계마감이 없거나 이름이 비어 있으면 payday = null (기계마감 대기).
+    그 외(후시공마감·기계마감·기타): 일한 날 기준. */
+function resolve(recs) {
+  const list = [];
+  for (const id in recs) {
+    if (!validId(id)) continue;
+    const r = normalizeRec(recs[id]);
+    if (!r) continue;
+    list.push(Object.assign({ id, date: recDate(id), key: jobKey(r) }, r));
+  }
+  list.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const giDates = {};
+  for (const e of list) if (e.type === 'gi' && e.key) (giDates[e.key] = giDates[e.key] || []).push(e.date);
+  for (const e of list) {
+    if (e.type !== 'sun') { e.payday = payday(e.date); continue; }
+    const done = e.key ? (giDates[e.key] || []).find(d => d >= e.date) : undefined;
+    e.doneDate = done || null;
+    e.payday = done ? payday(done) : null;
+  }
+  return list;
+}
+
+/** 기계마감을 기다리는 선배관 */
+function waiting(list) { return list.filter(e => e.type === 'sun' && !e.payday); }
+
+/** 보고 있는 달의 두 입금(그달 25일 · 다음 달 10일)에 들어오는 돈 요약. 입금일 기준이라 예전에 한 선배관도 들어간다 */
+function summarize(list, y, m) {
   const dim = daysInMonth(y, m);
-  const mk = (pay, range) => ({ payday: pay, range, days: 0, total: 0,
+  const mk = (pay, range) => ({ payday: pay, range, count: 0, total: 0,
     counts: { sun: 0, hu: 0, gi: 0, etc: 0 }, sums: { sun: 0, hu: 0, gi: 0, etc: 0 } });
   const first = mk(ymd(y, m, 25), '1~15일');
   const second = mk(payday(ymd(y, m, 16)), '16~' + dim + '일');
-  for (const date in days) {
-    if (!date.startsWith(prefix)) continue;
-    const r = normalizeRec(days[date]);
-    if (!r) continue;
-    const p = parseYmd(date).d <= 15 ? first : second;
-    p.days++; p.total += r.amount; p.counts[r.type]++; p.sums[r.type] += r.amount;
+  for (const e of list) {
+    const p = e.payday === first.payday ? first : e.payday === second.payday ? second : null;
+    if (!p) continue;
+    p.count++; p.total += e.amount; p.counts[e.type]++; p.sums[e.type] += e.amount;
   }
-  return { first, second, days: first.days + second.days, total: first.total + second.total };
+  return { first, second, count: first.count + second.count, total: first.total + second.total };
 }
 
-/** 오늘(포함) 이후 급여일별 합계, 날짜순 */
-function upcoming(days, today) {
+/** 오늘(포함) 이후 급여일별 합계, 날짜순. 기계마감 대기 중인 선배관은 빠진다 */
+function upcoming(list, today) {
   const map = {};
-  for (const date in days) {
-    const r = normalizeRec(days[date]);
-    if (!r) continue;
-    const p = payday(date);
-    if (p < today) continue;
-    map[p] = (map[p] || 0) + r.amount;
+  for (const e of list) {
+    if (!e.payday || e.payday < today) continue;
+    map[e.payday] = (map[e.payday] || 0) + e.amount;
   }
   return Object.keys(map).sort().map(p => ({ payday: p, total: map[p] }));
 }
@@ -331,12 +420,12 @@ function daysBetween(a, b) {
   return Math.round((Date.UTC(B.y, B.m - 1, B.d) - Date.UTC(A.y, A.m - 1, A.d)) / 86400000);
 }
 
-function buildBackup(days, rates, nowIso) {
+function buildBackup(recs, rates, nowIso) {
   return {
-    app: '급여계산기', version: 1, exportedAt: nowIso,
+    app: '급여계산기', version: 2, exportedAt: nowIso,
     rates: { sun: rates.sun, hu: rates.hu, gi: rates.gi },
-    days: Object.keys(days).filter(validDate).sort()
-      .map(date => { const r = normalizeRec(days[date]); return r ? Object.assign({ date }, r) : null; })
+    days: Object.keys(recs).filter(validId).sort()
+      .map(id => { const r = normalizeRec(recs[id]); return r ? Object.assign({ id, date: recDate(id) }, r) : null; })
       .filter(Boolean)
   };
 }
@@ -350,7 +439,10 @@ function parseBackup(text) {
     if (!it || !validDate(it.date)) throw new Error('날짜가 잘못된 기록이 있습니다: ' + String(it && it.date));
     const r = normalizeRec(it);
     if (!r) throw new Error(it.date + ' 기록의 작업 종류나 금액이 잘못됐습니다.');
-    days[it.date] = r;
+    // id: 백업에 적힌 id가 그 날짜 것이면 그대로 쓰고, 예전 백업(하루 한 건, id 없음)은 날짜를 id로 쓴다. 겹치면 번호를 붙인다
+    let id = validId(it.id) && recDate(it.id) === it.date ? it.id : it.date;
+    for (let n = 2; id in days; n++) id = it.date + '-' + n;
+    days[id] = r;
   }
   const rates = Object.assign({}, DEFAULT_RATES);
   if (o.rates) for (const k of ['sun', 'hu', 'gi']) {
@@ -391,40 +483,84 @@ function runSelfTests() {
   eq('금액 상한 초과 거부', validAmount('10000001'), null);
 
   const rates = { sun: 230000, hu: 230000, gi: 150000 };
-  eq('새 기록 선배관 = 현재 일당', amountFor('sun', null, rates, ''), 230000);
-  eq('종류 그대로면 저장된 금액 유지', amountFor('sun', { type: 'sun', amount: 220000 }, rates, ''), 220000);
-  eq('종류 바꾸면 현재 일당', amountFor('gi', { type: 'sun', amount: 220000 }, rates, ''), 150000);
-  eq('기타는 입력 금액', amountFor('etc', { type: 'sun', amount: 220000 }, rates, '180,000'), 180000);
-  eq('기타 잘못된 금액은 null', amountFor('etc', null, rates, '0'), null);
+  eq('새 기록 선배관 = 현재 일당', defaultAmount('sun', null, rates), 230000);
+  eq('종류 그대로면 저장된 금액 유지', defaultAmount('sun', { type: 'sun', amount: 220000 }, rates), 220000);
+  eq('종류 바꾸면 현재 일당', defaultAmount('gi', { type: 'sun', amount: 220000 }, rates), 150000);
+  eq('기타는 빈칸에서 시작', defaultAmount('etc', { type: 'sun', amount: 220000 }, rates), null);
+  eq('기타 기존 금액 유지', defaultAmount('etc', { type: 'etc', amount: 180000 }, rates), 180000);
 
-  const days = {
-    '2026-10-31': { type: 'sun', amount: 230000 },              // 다른 달
-    '2026-11-03': { type: 'sun', amount: 230000, memo: '판교' },
-    '2026-11-15': { type: 'gi',  amount: 150000 },
+  eq('id: 날짜만(예전 기록)', validId('2026-11-03'), true);
+  eq('id: 날짜-꼬리표', validId('2026-11-03-k3x9'), true);
+  eq('id: 없는 날짜 거부', validId('2026-02-30'), false);
+  eq('id: 다른 모양 거부', [validId('2026-11-03_x'), validId('config'), validId(null)], [false, false, false]);
+  eq('현장 열쇠: 띄어쓰기 무시', jobKey({ apt: ' 래미안  1단지 ', cust: '김 철수' }), '래미안1단지|김철수');
+  eq('현장 열쇠: 고객명만', jobKey({ cust: 'Kim' }), '|kim');
+  eq('현장 열쇠: 둘 다 비면 없음', jobKey({ apt: '  ' }), '');
+
+  const sample = {
+    '2026-10-31': { type: 'hu', amount: 230000 },                                             // 다른 달
+    '2026-11-03': { type: 'sun', amount: 230000, apt: '래미안 1단지', cust: '김철수', memo: '판교' },
+    '2026-11-03-a': { type: 'sun', amount: 200000, apt: '자이', cust: '이영희' },              // 같은 날 두 번째 집, 금액 다름
+    '2026-11-05': { type: 'sun', amount: 230000 },                                            // 이름 없는 예전 선배관 → 대기
+    '2026-11-15': { type: 'gi',  amount: 150000 },                                            // 이름 없는 기계마감 → 그 날짜 기준
     '2026-11-16': { type: 'etc', amount: 180000 },
-    '2026-11-30': { type: 'hu',  amount: 220000 },              // 예전 일당으로 저장된 기록
-    '2026-12-01': { type: 'sun', amount: 230000 },              // 다른 달
-    '2026-11-20': { type: 'bad', amount: 1 }                    // 잘못된 기록은 무시
+    '2026-11-20-b': { type: 'gi', amount: 150000, apt: '래미안1단지', cust: ' 김철수 ' },      // 띄어쓰기가 달라도 연결
+    '2026-11-30': { type: 'hu',  amount: 220000 },                                            // 예전 일당으로 저장된 기록
+    '2026-12-01': { type: 'hu',  amount: 230000 },                                            // 다른 달
+    '2026-11-21': { type: 'bad', amount: 1 },                                                 // 잘못된 기록은 무시
+    'abc': { type: 'sun', amount: 1 }                                                         // 잘못된 id는 무시
   };
-  const s = summarize(days, 2026, 11);
-  eq('11월 1~15일 합계', [s.first.days, s.first.total, s.first.payday], [2, 380000, '2026-11-25']);
-  eq('11월 16~30일 합계', [s.second.days, s.second.total, s.second.payday, s.second.range], [2, 400000, '2026-12-10', '16~30일']);
-  eq('11월 종류별 일수', [s.first.counts, s.second.counts], [{ sun: 1, hu: 0, gi: 1, etc: 0 }, { sun: 0, hu: 1, gi: 0, etc: 1 }]);
-  eq('11월 총합', [s.days, s.total], [4, 780000]);
-  eq('2027년 2월 기간 이름', summarize({}, 2027, 2).second.range, '16~28일');
-  eq('12월 후반 지급일', summarize({}, 2026, 12).second.payday, '2027-01-10');
-  eq('빈 달', summarize({}, 2026, 11).total, 0);
+  const list = resolve(sample);
+  const pd = id => { const e = list.find(x => x.id === id); return e ? e.payday : undefined; };
+  eq('잘못된 기록·id 제외', list.length, 9);
+  eq('선배관: 같은 현장 기계마감 날짜 기준 입금', pd('2026-11-03'), '2026-12-10');
+  eq('선배관: 기계마감 전이면 대기', pd('2026-11-03-a'), null);
+  eq('선배관: 이름이 없으면 대기', pd('2026-11-05'), null);
+  eq('기계마감: 일한 날 기준', [pd('2026-11-15'), pd('2026-11-20-b')], ['2026-11-25', '2026-12-10']);
+  eq('후시공·기타: 일한 날 기준', [pd('2026-11-30'), pd('2026-11-16')], ['2026-12-10', '2026-12-10']);
+  eq('기계마감 대기 목록', waiting(list).map(e => e.id), ['2026-11-03-a', '2026-11-05']);
 
-  eq('다가오는 입금 (11/20 기준)', upcoming(days, '2026-11-20'),
-     [{ payday: '2026-11-25', total: 380000 }, { payday: '2026-12-10', total: 400000 }, { payday: '2026-12-25', total: 230000 }]);
-  eq('다가오는 입금 (11/26 기준, 지난 입금 제외)', upcoming(days, '2026-11-26').map(x => x.payday), ['2026-12-10', '2026-12-25']);
-  eq('입금일 당일은 포함', upcoming(days, '2026-11-25')[0].payday, '2026-11-25');
+  const rec = (type, apt, cust) => ({ type, amount: 100000, apt, cust });
+  const pay = (o, id) => resolve(o).find(e => e.id === id).payday;
+  eq('기계마감이 선배관보다 앞 날짜면 연결 안 됨',
+     pay({ '2026-11-10': rec('sun', '자이', '박'), '2026-11-05': rec('gi', '자이', '박') }, '2026-11-10'), null);
+  eq('같은 날 선배관·기계마감도 연결',
+     pay({ '2026-11-10': rec('sun', '자이', '박'), '2026-11-10-x': rec('gi', '자이', '박') }, '2026-11-10'), '2026-11-25');
+  eq('아파트는 같아도 고객이 다르면 연결 안 됨',
+     pay({ '2026-11-10': rec('sun', '자이', '박'), '2026-11-12': rec('gi', '자이', '최') }, '2026-11-10'), null);
+  const twoDays = { '2026-11-10': rec('sun', '자이', '박'), '2026-11-11': rec('sun', '자이', '박'), '2026-11-20': rec('gi', '자이', '박') };
+  eq('이틀 걸린 선배관은 둘 다 연결', [pay(twoDays, '2026-11-10'), pay(twoDays, '2026-11-11')], ['2026-12-10', '2026-12-10']);
+  const again = { '2026-11-03': rec('sun', '자이', '박'), '2026-11-20': rec('gi', '자이', '박'),
+                  '2026-12-01': rec('sun', '자이', '박'), '2026-12-18': rec('gi', '자이', '박') };
+  eq('같은 현장을 다시 가면 각각 다음 기계마감 기준', [pay(again, '2026-11-03'), pay(again, '2026-12-01')], ['2026-12-10', '2027-01-10']);
 
-  const bk = buildBackup(days, rates, '2026-11-15T00:00:00.000Z');
-  eq('백업: 잘못된 기록 제외', bk.days.length, 6);
+  const s = summarize(list, 2026, 11);
+  eq('11월 25일 입금 합계', [s.first.count, s.first.total, s.first.payday], [1, 150000, '2026-11-25']);
+  eq('12월 10일 입금 합계 (연결된 선배관 포함)', [s.second.count, s.second.total, s.second.payday, s.second.range], [4, 780000, '2026-12-10', '16~30일']);
+  eq('11월 종류별 건수', [s.first.counts, s.second.counts], [{ sun: 0, hu: 0, gi: 1, etc: 0 }, { sun: 1, hu: 1, gi: 1, etc: 1 }]);
+  eq('11월 총합 (대기 선배관 제외)', [s.count, s.total], [5, 930000]);
+  eq('2027년 2월 기간 이름', summarize([], 2027, 2).second.range, '16~28일');
+  eq('12월 후반 지급일', summarize([], 2026, 12).second.payday, '2027-01-10');
+  eq('빈 달', summarize([], 2026, 11).total, 0);
+
+  eq('다가오는 입금 (11/20 기준, 대기 선배관 제외)', upcoming(list, '2026-11-20'),
+     [{ payday: '2026-11-25', total: 150000 }, { payday: '2026-12-10', total: 780000 }, { payday: '2026-12-25', total: 230000 }]);
+  eq('다가오는 입금 (11/26 기준, 지난 입금 제외)', upcoming(list, '2026-11-26').map(x => x.payday), ['2026-12-10', '2026-12-25']);
+  eq('입금일 당일은 포함', upcoming(list, '2026-11-25')[0].payday, '2026-11-25');
+
+  const bk = buildBackup(sample, rates, '2026-11-15T00:00:00.000Z');
+  eq('백업: 잘못된 기록 제외', bk.days.length, 9);
   const back = parseBackup(JSON.stringify(bk));
-  eq('백업 저장 → 불러오기 결과 같음', back.days['2026-11-30'], { type: 'hu', amount: 220000, memo: '' });
+  eq('백업 저장 → 불러오기 결과 같음', back.days['2026-11-20-b'], { type: 'gi', amount: 150000, memo: '', apt: '래미안1단지', cust: '김철수' });
+  eq('백업: 같은 날 두 건 유지', Object.keys(back.days).filter(id => recDate(id) === '2026-11-03').sort(), ['2026-11-03', '2026-11-03-a']);
+  eq('백업 → 불러와도 입금 계산 같음', upcoming(resolve(back.days), '2026-11-20'), upcoming(list, '2026-11-20'));
   eq('백업 일당 복원', back.rates, rates);
+  eq('예전 백업(id 없음)은 날짜가 id',
+     parseBackup(JSON.stringify({ app: '급여계산기', version: 1, days: [{ date: '2026-11-03', type: 'sun', amount: 230000, memo: '판교' }] })).days,
+     { '2026-11-03': { type: 'sun', amount: 230000, memo: '판교', apt: '', cust: '' } });
+  eq('백업: id 없이 같은 날 두 건이면 겹치지 않게',
+     Object.keys(parseBackup(JSON.stringify({ app: '급여계산기', days: [{ date: '2026-11-03', type: 'sun', amount: 1 }, { date: '2026-11-03', type: 'gi', amount: 2 }] })).days),
+     ['2026-11-03', '2026-11-03-2']);
   throws('백업: JSON 아님', () => parseBackup('abc'));
   throws('백업: 다른 앱 파일', () => parseBackup('{"days":[]}'));
   throws('백업: 날짜 오류', () => parseBackup(JSON.stringify({ app: '급여계산기', days: [{ date: '2026-02-30', type: 'sun', amount: 1 }] })));
@@ -439,7 +575,8 @@ function runSelfTests() {
 /* ===== 화면 상태 ===== */
 const $ = id => document.getElementById(id);
 let db = null;
-let days = {};
+let recs = {};        // 저장소의 기록 그대로: id → { type, amount, memo, apt, cust }
+let resolved = [];    // resolve(recs) 결과 — render() 때마다 다시 계산
 let rates = Object.assign({}, DEFAULT_RATES);
 let lastBackup = null;
 let settingsLoaded = false;
@@ -469,15 +606,47 @@ function setConn(state) {
 function render() {
   const today = todayStr();
   $('today-label').textContent = '오늘 ' + mdLabel(today);
+  resolved = resolve(recs);
   renderUpcoming(today);
+  renderWaiting();
   renderCalendar(today);
   renderPeriods(today);
   renderBackupInfo(today);
+  if (!$('sheet-wrap').hidden && sheet.mode === 'list') renderDayList();
+}
+
+const siteLabel = e => [e.apt, e.cust].filter(Boolean).join(' · ');
+/** 기록 한 건이 언제 들어오는지 설명하는 글 */
+function payLabel(e) {
+  if (e.payday) return mdLabel(e.payday) + ' 입금' + (e.type === 'sun' ? ' (기계마감 ' + mdLabel(e.doneDate) + ')' : '');
+  return e.key ? '기계마감 대기' : '기계마감 대기 · 아파트명·고객명을 적어 주세요';
+}
+/** 기록 한 건을 보여 주는 누르는 줄 */
+function itemButton(e, sub) {
+  const b = el('button', 'item');
+  b.type = 'button';
+  b.dataset.id = e.id;
+  const top = el('span', 'i-top');
+  top.appendChild(el('span', 'pill t-' + e.type + (e.payday ? '' : ' wait'), TYPES[e.type].short));
+  top.appendChild(el('span', 'i-name', siteLabel(e) || '현장 이름 없음'));
+  b.appendChild(top);
+  b.appendChild(el('span', 'i-amt', won(e.amount)));
+  b.appendChild(el('span', 'i-sub', sub));
+  return b;
+}
+
+function renderWaiting() {
+  const ws = waiting(resolved);
+  $('waiting').hidden = !ws.length;
+  const box = $('wait-list'); box.textContent = '';
+  for (const e of ws) box.appendChild(itemButton(e, mdLabel(e.date) + ' 작업' + (e.key ? '' : ' · 아파트명·고객명을 적어 주세요')));
+  $('wait-count').textContent = '선배관 ' + ws.length + '건';
+  $('wait-sum').textContent = won(ws.reduce((t, e) => t + e.amount, 0));
 }
 
 function renderUpcoming(today) {
   const list = $('up-list'); list.textContent = '';
-  const ups = upcoming(days, today).slice(0, 3);
+  const ups = upcoming(resolved, today).slice(0, 3);
   if (!ups.length) {
     list.appendChild(el('p', 'muted', '예정된 입금이 없습니다. 달력에서 일한 날을 눌러 기록하세요.')).style.margin = '0';
     return;
@@ -496,62 +665,67 @@ function renderCalendar(today) {
   const grid = $('grid'); grid.textContent = '';
   const firstDow = new Date(y, m - 1, 1).getDay();
   const dim = daysInMonth(y, m);
+  const byDate = {};
+  for (const e of resolved) (byDate[e.date] = byDate[e.date] || []).push(e);
   for (let i = 0; i < firstDow; i++) grid.appendChild(el('div', 'cell empty'));
   for (let d = 1; d <= dim; d++) {
     const date = ymd(y, m, d);
-    const r = normalizeRec(days[date]);
+    const es = byDate[date] || [];
     const dow = (firstDow + d - 1) % 7;
     const b = el('button', 'cell' + (d > 15 ? ' p2' : '') + (date === today ? ' today' : ''));
     b.type = 'button';
     b.dataset.date = date;
     b.appendChild(el('span', 'n' + (dow === 0 ? ' su' : dow === 6 ? ' sa' : ''), String(d)));
-    if (r) {
-      b.appendChild(el('span', 'pill t-' + r.type, TYPES[r.type].short));
-      if (r.type === 'etc') b.appendChild(el('span', 'amt', man(r.amount)));
-      if (r.memo) b.appendChild(el('span', 'memo-dot'));
-    }
-    b.setAttribute('aria-label', m + '월 ' + d + '일, ' + (r ? TYPES[r.type].label + ' ' + won(r.amount) + (r.memo ? ', 메모 ' + r.memo : '') : '기록 없음'));
+    // 하루에 여러 집이면 두 건까지 보여 주고 나머지는 +n
+    for (const e of es.slice(0, 2)) b.appendChild(el('span', 'pill t-' + e.type + (e.payday ? '' : ' wait'), TYPES[e.type].short));
+    if (es.length > 2) b.appendChild(el('span', 'more', '+' + (es.length - 2)));
+    if (es.length === 1 && es[0].type === 'etc') b.appendChild(el('span', 'amt', man(es[0].amount)));
+    if (es.some(e => e.memo)) b.appendChild(el('span', 'memo-dot'));
+    b.setAttribute('aria-label', m + '월 ' + d + '일, ' + (es.length
+      ? es.map(e => TYPES[e.type].label + ' ' + won(e.amount) + (e.payday ? '' : ' 기계마감 대기') + (e.memo ? ', 메모 ' + e.memo : '')).join(', ')
+      : '기록 없음'));
     grid.appendChild(b);
   }
 }
 
 function renderPeriods(today) {
   const box = $('periods'); box.textContent = '';
-  const s = summarize(days, view.y, view.m);
+  const s = summarize(resolved, view.y, view.m);
   for (const p of [s.first, s.second]) {
     const card = el('div', 'panel period');
     const head = el('div', 'p-head');
-    head.appendChild(el('h2', null, view.m + '월 ' + p.range + '분'));
+    head.appendChild(el('h2', null, mdLabel(p.payday) + ' 입금'));
     const past = p.payday < today;
-    head.appendChild(el('span', 'chip' + (past ? ' past' : ''), mdLabel(p.payday) + (past ? ' 입금일 지남' : ' 입금')));
+    head.appendChild(el('span', 'chip' + (past ? ' past' : ''), past ? '입금일 지남' : '입금 예정'));
     card.appendChild(head);
+    card.appendChild(el('p', 'muted p-note', view.m + '월 ' + p.range + ' 작업분 · 이 기간에 기계마감한 선배관 포함'));
     const rows = el('div', 'rows');
-    if (!p.days) rows.appendChild(el('span', 'muted', '기록 없음'));
+    if (!p.count) rows.appendChild(el('span', 'muted', '기록 없음'));
     for (const k of TYPE_KEYS) {
       if (!p.counts[k]) continue;
       const row = el('div', 'row');
       const key = el('span', 'k');
       key.appendChild(el('span', 'pill t-' + k, TYPES[k].label));
-      key.appendChild(el('span', 'muted', p.counts[k] + '일'));
+      key.appendChild(el('span', 'muted', p.counts[k] + '건'));
       row.appendChild(key);
       row.appendChild(el('span', null, won(p.sums[k])));
       rows.appendChild(row);
     }
     card.appendChild(rows);
     const tot = el('div', 'p-total');
-    tot.appendChild(el('span', 'muted', '합계 ' + p.days + '일'));
+    tot.appendChild(el('span', 'muted', '합계 ' + p.count + '건'));
     tot.appendChild(el('b', null, won(p.total)));
     card.appendChild(tot);
     box.appendChild(card);
   }
   const mt = el('div', 'month-total');
-  mt.appendChild(el('span', 'muted', view.m + '월 전체 ' + s.days + '일'));
+  mt.appendChild(el('span', 'muted', '두 입금 합계 ' + s.count + '건'));
   mt.appendChild(el('b', null, won(s.total)));
   box.appendChild(mt);
 }
 
 function renderBackupInfo(today) {
-  const n = Object.keys(days).length;
+  const n = Object.keys(recs).length;
   $('last-backup').textContent = lastBackup ? '마지막 백업: ' + mdLabel(lastBackup) + ' (' + daysBetween(lastBackup, today) + '일 전)' : '아직 백업한 적이 없습니다.';
   const nag = $('backup-nag');
   const stale = !lastBackup || daysBetween(lastBackup, today) > BACKUP_NAG_DAYS;
@@ -648,7 +822,7 @@ async function connect() {
   db.collection('days').onSnapshot(snap => {
     const next = {};
     snap.docs.forEach(d => { if (d.exists) next[d.id] = d.data(); });
-    days = next;
+    recs = next;
     if (!snap.metadata.fromCache && !confirmed) { confirmed = true; clearTimeout(timer); setConn('ok'); }
     render();
   }, () => { clearTimeout(timer); setConn('error'); });
@@ -664,7 +838,14 @@ async function connect() {
 }
 
 /* ===== 입력창 ===== */
-const sheet = { date: null, type: null, existing: null };
+/* 날짜를 누르면: 그날 기록이 있으면 목록(list), 없으면 바로 입력(form). 하루에 여러 집을 적을 수 있다 */
+const sheet = { date: null, mode: 'list', id: null, type: null, existing: null };
+const dayEntries = date => resolved.filter(e => e.date === date);
+function newId(date) {
+  let id;
+  do { id = date + '-' + Date.now().toString(36) + Math.floor(Math.random() * 36).toString(36); } while (recs[id]);
+  return id;
+}
 
 function buildTypeButtons() {
   const box = $('types'); box.textContent = '';
@@ -679,65 +860,156 @@ function buildTypeButtons() {
   }
 }
 
+/** 종류를 고르면 금액 칸을 그 종류의 기본 금액으로 채운다(직접 고칠 수 있음) */
 function selectType(k) {
   sheet.type = k;
   for (const b of $('types').children) b.setAttribute('aria-checked', String(b.dataset.type === k));
-  $('etc-row').hidden = k !== 'etc';
+  const d = k ? defaultAmount(k, sheet.existing, rates) : null;
+  $('amount').value = d == null ? '' : d.toLocaleString('ko-KR');
+  renderPicks();
   updateAmountLine();
 }
 
+/** 입력창에 지금 적혀 있는 내용 (금액이 잘못됐으면 amount = null) */
+function formRec() {
+  return { type: sheet.type, amount: validAmount($('amount').value), memo: $('memo').value.trim().slice(0, MEMO_MAX),
+    apt: cleanName($('apt').value), cust: cleanName($('cust').value) };
+}
+
+/** 기계마감을 고르면: 이 날짜까지 대기 중인 선배관 현장을 눌러서 고를 수 있게 보여 준다 */
+function renderPicks() {
+  const box = $('pick-list'); box.textContent = '';
+  const groups = {};
+  if (sheet.type === 'gi') for (const e of waiting(resolved)) {
+    if (!e.key || e.date > sheet.date) continue;
+    const g = groups[e.key] = groups[e.key] || { first: e, count: 0, total: 0 };
+    g.count++; g.total += e.amount;
+  }
+  const keys = Object.keys(groups);
+  $('picks').hidden = !keys.length;
+  for (const k of keys) {
+    const g = groups[k];
+    const b = itemButton(Object.assign({}, g.first, { amount: g.total }), '선배관 ' + mdLabel(g.first.date) + (g.count > 1 ? ' 외 ' + (g.count - 1) + '건' : ''));
+    b.dataset.apt = g.first.apt; b.dataset.cust = g.first.cust;
+    box.appendChild(b);
+  }
+}
+
+/** 지금 적힌 내용대로 저장하면 언제 얼마가 들어오는지 미리 보여 준다 */
 function updateAmountLine() {
   const line = $('amount-line');
   if (!sheet.type) { line.textContent = '작업 종류를 고르세요.'; return; }
-  const a = amountFor(sheet.type, sheet.existing, rates, $('etc-amount').value);
-  if (a == null) { line.textContent = '금액을 숫자로 입력하세요.'; return; }
-  let t = '이 날 금액: ' + won(a);
-  if (sheet.existing && sheet.existing.type === sheet.type && sheet.type !== 'etc' && a !== rates[sheet.type]) t += ' (기록할 때 일당 그대로 · 현재 일당 ' + won(rates[sheet.type]) + ')';
+  const f = formRec();
+  if (f.amount == null) { line.textContent = '금액을 숫자로 입력하세요.'; return; }
+  const preview = resolve(Object.assign({}, recs, { [sheet.id]: f }));
+  const me = preview.find(e => e.id === sheet.id);
+  if (!me) { line.textContent = ''; return; }
+  if (me.type === 'sun') {
+    line.textContent = me.payday ? '기계마감 ' + mdLabel(me.doneDate) + ' 기준 → ' + mdLabel(me.payday) + ' 입금: ' + won(me.amount)
+      : me.apt && me.cust ? '기계마감 대기: 같은 아파트명·고객명으로 기계마감을 기록하면 그 날짜 기준으로 입금일이 잡힙니다.'
+      : '선배관은 아파트명과 고객명을 모두 적어야 기계마감과 연결됩니다.';
+    return;
+  }
+  let t = mdLabel(me.payday) + ' 입금: ' + won(me.amount);
+  if (me.type === 'gi') {
+    const linked = preview.filter(e => e.type === 'sun' && e.key && e.key === me.key && e.doneDate === me.date);
+    const sum = linked.reduce((a, e) => a + e.amount, 0);
+    t += linked.length ? ' + 선배관 ' + linked.length + '건 ' + won(sum) + ' = ' + won(me.amount + sum)
+      : me.key ? ' · 연결되는 선배관 없음 (아파트명·고객명이 선배관과 같아야 합니다)' : ' · 선배관과 함께 받으려면 아파트명·고객명을 적으세요';
+  }
   line.textContent = t;
 }
 
 function openSheet(date) {
   sheet.date = date;
-  sheet.existing = normalizeRec(days[date]);
-  buildTypeButtons();
   $('sheet-title').textContent = mdLabel(date);
-  $('sheet-sub').textContent = mdLabel(payday(date)) + ' 입금분';
-  $('etc-amount').value = sheet.existing && sheet.existing.type === 'etc' ? sheet.existing.amount.toLocaleString('ko-KR') : '';
+  $('sheet-wrap').hidden = false;
+  if (dayEntries(date).length) showList(); else showForm(null);
+}
+/** 다른 곳(기계마감 대기 목록)에서 기록 한 건을 바로 연다 */
+function openRecord(id) {
+  sheet.date = recDate(id);
+  $('sheet-title').textContent = mdLabel(sheet.date);
+  $('sheet-wrap').hidden = false;
+  showForm(id);
+}
+
+function showList() {
+  sheet.mode = 'list'; sheet.id = null;
+  $('form-view').hidden = true; $('day-view').hidden = false;
+  renderDayList();
+  $('btn-add').focus();
+}
+function renderDayList() {
+  const es = dayEntries(sheet.date);
+  $('sheet-sub').textContent = es.length ? '기록 ' + es.length + '건 · ' + won(es.reduce((t, e) => t + e.amount, 0)) : '기록 없음';
+  const box = $('day-list'); box.textContent = '';
+  for (const e of es) box.appendChild(itemButton(e, payLabel(e)));
+}
+
+/** id가 있으면 그 기록 수정, 없으면 새 기록 */
+function showForm(id) {
+  sheet.mode = 'form';
+  sheet.existing = id ? normalizeRec(recs[id]) : null;
+  sheet.id = id || newId(sheet.date);
+  $('day-view').hidden = true; $('form-view').hidden = false;
+  buildTypeButtons();
+  $('sheet-sub').textContent = sheet.existing ? '기록 수정' : '새 기록';
+  $('apt').value = sheet.existing ? sheet.existing.apt : '';
+  $('cust').value = sheet.existing ? sheet.existing.cust : '';
   $('memo').value = sheet.existing ? sheet.existing.memo : '';
   $('sheet-err').textContent = '';
   const del = $('btn-del');
   del.hidden = !sheet.existing; del.classList.remove('armed'); del.textContent = '삭제';
+  $('btn-close').textContent = dayEntries(sheet.date).length ? '목록' : '닫기';
   selectType(sheet.existing ? sheet.existing.type : null);
   setBusy(false);
   if (!db) $('sheet-err').textContent = '저장소에 연결되지 않아 저장할 수 없습니다.';
-  $('sheet-wrap').hidden = false;
   const checked = $('types').querySelector('[aria-checked="true"]') || $('types').firstElementChild;
   checked.focus();
 }
-function closeSheet() { $('sheet-wrap').hidden = true; sheet.date = null; }
+/** 입력을 마치거나 그만둘 때: 그날 기록이 남아 있으면 목록으로, 없으면 닫는다 */
+function leaveForm() {
+  if ($('sheet-wrap').hidden || !sheet.date) return;
+  if (dayEntries(sheet.date).length) showList(); else closeSheet();
+}
+function closeSheet() { $('sheet-wrap').hidden = true; sheet.date = null; sheet.id = null; }
 function setBusy(b) { for (const id of ['btn-save', 'btn-del']) $(id).disabled = b || !db; $('btn-save').textContent = b ? '저장 중…' : '저장'; }
 
 async function saveSheet() {
-  if (!db || !sheet.date) return;
+  if (!db || !sheet.date || !sheet.id) return;
   const err = $('sheet-err'); err.textContent = '';
   if (!sheet.type) { err.textContent = '작업 종류를 고르세요.'; return; }
-  const amount = amountFor(sheet.type, sheet.existing, rates, $('etc-amount').value);
-  if (amount == null) { err.textContent = '기타 금액을 1원 이상 1,000만 원 이하 숫자로 입력하세요.'; $('etc-amount').focus(); return; }
-  const memo = $('memo').value.trim().slice(0, MEMO_MAX);
+  const f = formRec();
+  if (f.amount == null) { err.textContent = '금액을 1원 이상 1,000만 원 이하 숫자로 입력하세요.'; $('amount').focus(); return; }
+  // 현장은 아파트명+고객명이 둘 다 같아야 연결되므로, 선배관은 둘 다 적게 한다(한쪽만 적으면 기계마감과 어긋나기 쉽다)
+  if (f.type === 'sun' && !(f.apt && f.cust)) { err.textContent = '선배관은 아파트명과 고객명을 모두 적어야 기계마감과 연결됩니다.'; $(f.apt ? 'cust' : 'apt').focus(); return; }
+  const id = sheet.id;
+  const doc = Object.assign(f, { updatedAt: new Date().toISOString() });
   setBusy(true);
   try {
-    await withRetry(() => db.collection('days').doc(sheet.date).set({ type: sheet.type, amount, memo, updatedAt: new Date().toISOString() }));
-    closeSheet();
+    await withRetry(() => db.collection('days').doc(id).set(doc));
+    // 저장소가 알려 주기 전에 화면에 먼저 반영한다(곧 같은 내용으로 다시 온다)
+    recs = Object.assign({}, recs, { [id]: doc });
+    render();
+    if (sheet.id === id) leaveForm();
   } catch (e) { err.textContent = errText(e); }
   finally { setBusy(false); }
 }
 
 async function deleteDay() {
-  if (!db || !sheet.date || !sheet.existing) return;
+  if (!db || !sheet.date || !sheet.id || !sheet.existing) return;
   const del = $('btn-del');
   if (!del.classList.contains('armed')) { del.classList.add('armed'); del.textContent = '한 번 더'; return; }
+  const id = sheet.id;
   setBusy(true);
-  try { await withRetry(() => db.collection('days').doc(sheet.date).delete()); closeSheet(); }
+  try {
+    await withRetry(() => db.collection('days').doc(id).delete());
+    const next = Object.assign({}, recs); delete next[id];
+    recs = next;
+    render();
+    if (sheet.id === id) leaveForm();
+  }
   catch (e) { $('sheet-err').textContent = errText(e); }
   finally { setBusy(false); }
 }
@@ -760,7 +1032,7 @@ async function saveRates() {
 
 async function exportBackup() {
   const msg = $('backup-msg'); msg.className = 'msg'; msg.textContent = '';
-  const data = JSON.stringify(buildBackup(days, rates, new Date().toISOString()), null, 1);
+  const data = JSON.stringify(buildBackup(recs, rates, new Date().toISOString()), null, 1);
   const today = todayStr();
   const filename = '급여계산기_백업_' + today.replace(/-/g, '') + '.json';
   let downloads = null;
@@ -813,11 +1085,11 @@ function onImportFile(ev) {
     try {
       const parsed = parseBackup(String(fr.result));
       const incoming = Object.keys(parsed.days).length;
-      const current = Object.keys(days).length;
-      const removed = Object.keys(days).filter(d => !(d in parsed.days)).length;
+      const current = Object.keys(recs).length;
+      const removed = Object.keys(recs).filter(d => !(d in parsed.days)).length;
       pendingImport = parsed;
-      $('import-summary').textContent = '지금 기록 ' + current + '일을 백업 파일의 기록 ' + incoming + '일로 바꿉니다.' +
-        (removed ? ' 백업에 없는 날짜 ' + removed + '일은 삭제됩니다.' : '') + ' 일당 설정도 백업 내용으로 바뀝니다. 되돌릴 수 없으니, 필요하면 먼저 "백업 파일 저장"을 해 두세요.';
+      $('import-summary').textContent = '지금 기록 ' + current + '건을 백업 파일의 기록 ' + incoming + '건으로 바꿉니다.' +
+        (removed ? ' 백업에 없는 기록 ' + removed + '건은 삭제됩니다.' : '') + ' 일당 설정도 백업 내용으로 바뀝니다. 되돌릴 수 없으니, 필요하면 먼저 "백업 파일 저장"을 해 두세요.';
       $('import-confirm').hidden = false;
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
   };
@@ -832,7 +1104,7 @@ async function runImport() {
   $('import-run').disabled = true; $('import-cancel').disabled = true;
   const col = db.collection('days');
   const toSet = Object.keys(parsed.days);
-  const toDelete = Object.keys(days).filter(d => !(d in parsed.days));
+  const toDelete = Object.keys(recs).filter(d => !(d in parsed.days));
   const total = toSet.length + toDelete.length; let done = 0;
   const tick = () => { msg.textContent = '불러오는 중… ' + done + ' / ' + total; };
   try {
@@ -840,7 +1112,7 @@ async function runImport() {
     for (const d of toSet) { await withRetry(() => col.doc(d).set(Object.assign({}, parsed.days[d], { updatedAt: new Date().toISOString() }))); done++; tick(); }
     for (const d of toDelete) { await withRetry(() => col.doc(d).delete()); done++; tick(); }
     await saveSettings({ rates: parsed.rates });
-    msg.className = 'msg ok'; msg.textContent = '불러오기를 마쳤습니다. 기록 ' + toSet.length + '일.';
+    msg.className = 'msg ok'; msg.textContent = '불러오기를 마쳤습니다. 기록 ' + toSet.length + '건.';
     $('import-confirm').hidden = true;
   } catch (e) {
     msg.className = 'msg err'; msg.textContent = '불러오기가 중간에 멈췄습니다 (' + done + ' / ' + total + '). ' + errText(e) + ' 같은 파일로 다시 불러오면 이어서 맞춰집니다.';
@@ -859,13 +1131,22 @@ $('go-today').addEventListener('click', () => { const t = new Date(); view = { y
 $('grid').addEventListener('click', e => { const b = e.target.closest('button.cell'); if (b && b.dataset.date) openSheet(b.dataset.date); });
 $('types').addEventListener('click', e => {
   const b = e.target.closest('.type-btn'); if (!b) return;
-  selectType(b.dataset.type);
-  if (b.dataset.type === 'etc') $('etc-amount').focus();
+  if (b.dataset.type !== sheet.type) selectType(b.dataset.type);   // 같은 종류를 다시 눌러도 고친 금액을 지우지 않는다
+  if (b.dataset.type === 'etc') $('amount').focus();
 });
-$('etc-amount').addEventListener('input', updateAmountLine);
+for (const id of ['amount', 'apt', 'cust']) $(id).addEventListener('input', updateAmountLine);
+$('pick-list').addEventListener('click', e => {
+  const b = e.target.closest('button.item'); if (!b) return;
+  $('apt').value = b.dataset.apt || ''; $('cust').value = b.dataset.cust || '';
+  updateAmountLine();
+});
+$('day-list').addEventListener('click', e => { const b = e.target.closest('button.item'); if (b && b.dataset.id) showForm(b.dataset.id); });
+$('wait-list').addEventListener('click', e => { const b = e.target.closest('button.item'); if (b && b.dataset.id) openRecord(b.dataset.id); });
+$('btn-add').addEventListener('click', () => showForm(null));
+$('btn-close-list').addEventListener('click', closeSheet);
 $('btn-save').addEventListener('click', saveSheet);
 $('btn-del').addEventListener('click', deleteDay);
-$('btn-close').addEventListener('click', closeSheet);
+$('btn-close').addEventListener('click', leaveForm);
 $('backdrop').addEventListener('click', closeSheet);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet-wrap').hidden) closeSheet(); });
 $('save-rates').addEventListener('click', saveRates);
