@@ -580,6 +580,7 @@ let resolved = [];    // resolve(recs) 결과 — render() 때마다 다시 계�
 let rates = Object.assign({}, DEFAULT_RATES);
 let lastBackup = null;
 let settingsLoaded = false;
+let recsLoaded = false;   // 저장소에서 기록을 받아 온 뒤에만 true (그전에 백업하면 빈 파일이 된다)
 const now = new Date();
 let view = { y: now.getFullYear(), m: now.getMonth() + 1 };
 function todayStr() { const t = new Date(); return ymd(t.getFullYear(), t.getMonth() + 1, t.getDate()); }
@@ -823,6 +824,8 @@ async function connect() {
     const next = {};
     snap.docs.forEach(d => { if (d.exists) next[d.id] = d.data(); });
     recs = next;
+    // 서버에서 받았거나, 이 기기에 남아 있던 기록이 한 건이라도 보이면 백업할 수 있다(아무것도 못 받은 빈 화면만 막는다)
+    if (!snap.metadata.fromCache || snap.docs.length) recsLoaded = true;
     if (!snap.metadata.fromCache && !confirmed) { confirmed = true; clearTimeout(timer); setConn('ok'); }
     render();
   }, () => { clearTimeout(timer); setConn('error'); });
@@ -839,7 +842,7 @@ async function connect() {
 
 /* ===== 입력창 ===== */
 /* 날짜를 누르면: 그날 기록이 있으면 목록(list), 없으면 바로 입력(form). 하루에 여러 집을 적을 수 있다 */
-const sheet = { date: null, mode: 'list', id: null, type: null, existing: null };
+const sheet = { date: null, mode: 'list', id: null, type: null, existing: null, clean: '' };
 const dayEntries = date => resolved.filter(e => e.date === date);
 function newId(date) {
   let id;
@@ -967,6 +970,17 @@ function showForm(id) {
   if (!db) $('sheet-err').textContent = '저장소에 연결되지 않아 저장할 수 없습니다.';
   const checked = $('types').querySelector('[aria-checked="true"]') || $('types').firstElementChild;
   checked.focus();
+  sheet.clean = formState();
+}
+/** 입력창에 적힌 내용을 한 줄로 — 열었을 때와 달라졌는지(적던 내용이 있는지) 비교하는 데 쓴다 */
+function formState() { return JSON.stringify([sheet.type, $('amount').value, $('apt').value, $('cust').value, $('memo').value]); }
+/** 바깥 어두운 부분을 건드리거나 Esc를 눌렀을 때: 적던 내용이 있으면 닫지 않고 알려 준다(실수로 날리지 않게) */
+function dismissSheet() {
+  if (sheet.mode === 'form' && formState() !== sheet.clean) {
+    $('sheet-err').textContent = '적던 내용이 있습니다. 저장하거나, 버리려면 아래 "' + $('btn-close').textContent + '" 버튼을 눌러 주세요.';
+    return;
+  }
+  closeSheet();
 }
 /** 입력을 마치거나 그만둘 때: 그날 기록이 남아 있으면 목록으로, 없으면 닫는다 */
 function leaveForm() {
@@ -1032,6 +1046,8 @@ async function saveRates() {
 
 async function exportBackup() {
   const msg = $('backup-msg'); msg.className = 'msg'; msg.textContent = '';
+  // 기록을 받아 오기 전에 백업하면 빈 파일이 저장되고 "오늘 백업함"으로 남는다 → 막는다
+  if (!recsLoaded) { msg.className = 'msg err'; msg.textContent = '기록을 아직 불러오지 못해 백업할 수 없습니다. 연결된 뒤 다시 눌러 주세요.'; return; }
   const data = JSON.stringify(buildBackup(recs, rates, new Date().toISOString()), null, 1);
   const today = todayStr();
   const filename = '급여계산기_백업_' + today.replace(/-/g, '') + '.json';
@@ -1147,8 +1163,8 @@ $('btn-close-list').addEventListener('click', closeSheet);
 $('btn-save').addEventListener('click', saveSheet);
 $('btn-del').addEventListener('click', deleteDay);
 $('btn-close').addEventListener('click', leaveForm);
-$('backdrop').addEventListener('click', closeSheet);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet-wrap').hidden) closeSheet(); });
+$('backdrop').addEventListener('click', dismissSheet);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet-wrap').hidden) dismissSheet(); });
 $('save-rates').addEventListener('click', saveRates);
 $('export').addEventListener('click', exportBackup);
 $('import-file').addEventListener('change', onImportFile);
